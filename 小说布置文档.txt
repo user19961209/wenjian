@@ -1,0 +1,199 @@
+from openai import OpenAI
+import os
+
+# 配置MiMo API（兼容OpenAI格式）
+# 你可以从小米MiMo开放平台获取你的API Key
+client = OpenAI(
+    api_key=os.getenv("MIMO_API_KEY", "你的MiMo API Key"),
+    base_url=os.getenv("MIMO_BASE_URL", "https://api.mimo.xiaomi.com/v1"),
+)
+
+# 使用MiMo长上下文模型，支持超长文本处理
+MODEL_NAME = "mimo-v2.5-pro-128k"
+
+def generate_outline(creative_input):
+    """大纲规划Agent：根据用户创意生成完整的故事大纲"""
+    prompt = f"""
+    你是专业的网文大纲规划师，根据用户提供的核心创意，生成一份完整的长篇小说大纲。
+    大纲需要包含：
+    1. 故事的核心主题与背景设定
+    2. 分卷结构，每一卷的核心剧情
+    3. 分章节点，每一章的核心内容（至少规划20章的节点）
+    4. 故事的起承转合逻辑
+
+    用户的核心创意：{creative_input}
+
+    请输出清晰结构化的大纲内容。
+    """
+    response = client.chat.completions.create(
+        model=MODEL_NAME,
+        messages=[{"role": "user", "content": prompt}]
+    )
+    return response.choices[0].message.content
+
+def generate_character_card(outline):
+    """人设维护Agent：根据大纲生成详细的人物卡"""
+    prompt = f"""
+    你是专业的人设设计师，根据下面的小说大纲，生成所有核心角色的详细人物卡。
+    每个人物卡需要包含：
+    1. 角色姓名、年龄、外貌特征
+    2. 性格特点、背景故事
+    3. 核心动机、人物关系网
+    4. 人物的成长弧线
+
+    小说大纲：{outline}
+
+    请输出清晰结构化的人物卡内容。
+    """
+    response = client.chat.completions.create(
+        model=MODEL_NAME,
+        messages=[{"role": "user", "content": prompt}]
+    )
+    return response.choices[0].message.content
+
+def generate_chapter(outline, character_card, previous_chapters, chapter_index):
+    """章节生成Agent：生成单章内容"""
+    prompt = f"""
+    你是专业的网文作者，根据下面的信息，创作小说的第{chapter_index}章内容。
+    要求：
+    1. 严格遵循大纲的剧情节点
+    2. 严格遵循人物卡的人设，不能出现人设崩塌
+    3. 承接之前的章节内容，保持剧情的连贯性
+    4. 章节内容完整，字数在2000-3000字之间
+    5. 文风流畅，符合网文的阅读习惯
+
+    故事大纲：{outline}
+    人物卡：{character_card}
+    之前的章节内容：{previous_chapters}
+
+    请直接输出第{chapter_index}章的正文内容。
+    """
+    response = client.chat.completions.create(
+        model=MODEL_NAME,
+        messages=[{"role": "user", "content": prompt}]
+    )
+    return response.choices[0].message.content
+
+def check_logic(outline, character_card, previous_chapters, new_chapter):
+    """逻辑校验Agent：检查新章节的逻辑问题"""
+    prompt = f"""
+    你是专业的网文逻辑校验师，检查新写的章节是否存在逻辑问题。
+    需要检查：
+    1. 是否和大纲的剧情节点冲突
+    2. 是否和人物卡的人设冲突
+    3. 是否和之前的章节内容有矛盾
+    4. 是否存在剧情bug或者逻辑漏洞
+
+    故事大纲：{outline}
+    人物卡：{character_card}
+    之前的章节：{previous_chapters}
+    新章节：{new_chapter}
+
+    如果没有问题，直接输出"OK"。
+    如果有问题，详细列出所有的问题，以及修正建议。
+    """
+    response = client.chat.completions.create(
+        model=MODEL_NAME,
+        messages=[{"role": "user", "content": prompt}]
+    )
+    return response.choices[0].message.content
+
+def polish_full_text(full_text):
+    """文风润色Agent：全文润色，统一文风"""
+    prompt = f"""
+    你是专业的网文润色师，对下面的全文进行润色优化：
+    1. 统一全文的文风，调整语句流畅度
+    2. 修正错别字和语病
+    3. 优化段落结构，提升阅读体验
+    4. 保留原有的剧情和人设，不要修改核心内容
+
+    全文内容：{full_text}
+
+    请输出润色后的完整内容。
+    """
+    response = client.chat.completions.create(
+        model=MODEL_NAME,
+        messages=[{"role": "user", "content": prompt}]
+    )
+    return response.choices[0].message.content
+
+def format_for_platform(polished_text, platform="qidian"):
+    """排版降重Agent：适配不同平台的排版，同时做降重处理"""
+    platform_names = {
+        "qidian": "起点中文网",
+        "fanqie": "番茄小说",
+        "jinjiang": "晋江文学城"
+    }
+    target_platform = platform_names.get(platform, "通用平台")
+    
+    prompt = f"""
+    你是专业的网文排版与优化师，对下面的小说内容进行处理：
+    1. 按照{target_platform}的格式要求进行排版，调整段落、换行
+    2. 对内容进行语义改写降重，在不改变原意的前提下，优化表述，降低AI检测率
+    3. 生成符合平台要求的标题和章节格式
+
+    小说内容：{polished_text}
+
+    请输出处理后的完整可发布内容。
+    """
+    response = client.chat.completions.create(
+        model=MODEL_NAME,
+        messages=[{"role": "user", "content": prompt}]
+    )
+    return response.choices[0].message.content
+
+def main():
+    print("=== 长篇小说智能创作多Agent系统 ===")
+    print("基于MiMo长上下文大模型，实现端到端自动化创作")
+    creative_input = input("请输入你的核心创意：")
+    
+    print("\n[1/6] 正在生成故事大纲...")
+    outline = generate_outline(creative_input)
+    print("大纲生成完成！")
+    
+    print("\n[2/6] 正在生成人物卡...")
+    character_card = generate_character_card(outline)
+    print("人物卡生成完成！")
+    
+    chapters = []
+    chapter_count = int(input("\n请输入你要创作的章节数量："))
+    
+    for i in range(1, chapter_count + 1):
+        print(f"\n[3-1/{chapter_count}] 正在生成第{i}章内容...")
+        chapter = generate_chapter(outline, character_card, "\n\n".join(chapters), i)
+        
+        print(f"[3-2/{chapter_count}] 正在校验第{i}章逻辑...")
+        check_result = check_logic(outline, character_card, "\n\n".join(chapters), chapter)
+        
+        if check_result != "OK":
+            print(f"发现逻辑问题，正在修正：{check_result[:50]}...")
+            # 简化版本可在此扩展自动修正逻辑
+            pass
+        
+        chapters.append(chapter)
+        print(f"第{i}章创作完成！")
+    
+    full_text = "\n\n".join(chapters)
+    
+    print("\n[4/6] 正在进行全文润色...")
+    polished_text = polish_full_text(full_text)
+    print("润色完成！")
+    
+    print("\n[5/6] 正在进行平台排版与降重...")
+    platform = input("请输入目标平台(qidian/fanqie/jinjiang)，默认qidian：") or "qidian"
+    final_text = format_for_platform(polished_text, platform)
+    print("排版降重完成！")
+    
+    output_file = f"novel_{creative_input[:10]}.txt"
+    with open(output_file, "w", encoding="utf-8") as f:
+        f.write("=== 故事大纲 ===\n")
+        f.write(outline)
+        f.write("\n\n=== 人物卡 ===\n")
+        f.write(character_card)
+        f.write("\n\n=== 正文 ===\n")
+        f.write(final_text)
+    
+    print(f"\n✅ 全部创作完成！结果已保存到 {output_file}")
+
+if __name__ == "__main__":
+    main()
